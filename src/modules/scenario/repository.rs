@@ -1,7 +1,7 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::error::AppResult;
+use crate::core::error::AppResult;
 use super::model::{CreateScenarioRequest, Scenario, UpdateScenarioRequest};
 
 pub async fn list_scenarios(db: &PgPool, project_id: Option<Uuid>) -> AppResult<Vec<Scenario>> {

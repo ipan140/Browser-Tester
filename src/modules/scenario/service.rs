@@ -1,8 +1,8 @@
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
-    state::AppState,
+    core::error::{AppError, AppResult},
+    core::state::AppState,
 };
 use super::{
     cache,

@@ -1,6 +1,6 @@
 use sqlx::PgPool;
 
-use crate::error::AppResult;
+use crate::core::error::AppResult;
 use super::model::User;
 
 pub async fn create_user(

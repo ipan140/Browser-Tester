@@ -3,9 +3,9 @@ use thirtyfour::prelude::*;
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
+    core::error::{AppError, AppResult},
     modules::scenario::model::TestStep,
-    state::AppState,
+    core::state::AppState,
 };
 use super::{assertion, driver, model::StepExecutionLog};
 

@@ -5,7 +5,7 @@ use axum::{
     response::Response,
 };
 
-use crate::{error::AppError, state::AppState};
+use crate::{core::error::AppError, core::state::AppState};
 use super::service;
 
 pub async fn require_auth(

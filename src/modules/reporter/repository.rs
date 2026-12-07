@@ -1,7 +1,7 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::error::AppResult;
+use crate::core::error::AppResult;
 use super::model::{StepResult, TestRunReport};
 
 pub async fn list_runs(db: &PgPool, scenario_id: Option<Uuid>) -> AppResult<Vec<TestRunReport>> {

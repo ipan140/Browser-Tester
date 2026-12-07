@@ -2,7 +2,7 @@ use deadpool_redis::Pool as RedisPool;
 use redis::AsyncCommands;
 use uuid::Uuid;
 
-use crate::error::AppResult;
+use crate::core::error::AppResult;
 use super::model::Scenario;
 
 fn cache_key(id: Uuid) -> String {

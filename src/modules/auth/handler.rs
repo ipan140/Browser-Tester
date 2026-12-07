@@ -5,7 +5,7 @@ use axum::{
     Json,
 };
 
-use crate::{error::{AppResult, ErrorResponse}, state::AppState};
+use crate::{core::error::{AppResult, ErrorResponse}, core::state::AppState};
 use super::{
     model::{AuthResponse, GoogleCallbackQuery, LoginRequest, RegisterRequest},
     service,

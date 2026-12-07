@@ -6,8 +6,8 @@ use chrono::{Duration, Utc};
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 
 use crate::{
-    error::{AppError, AppResult},
-    state::AppState,
+    core::error::{AppError, AppResult},
+    core::state::AppState,
 };
 use super::{
     model::{AuthResponse, Claims, LoginRequest, RegisterRequest},

@@ -3,9 +3,9 @@ use std::time::Instant;
 use uuid::Uuid;
 
 use crate::{
-    error::{AppError, AppResult},
+    core::error::{AppError, AppResult},
     modules::{browser_engine, project, reporter, scenario},
-    state::AppState,
+    core::state::AppState,
 };
 use super::{cache, model::RunStatus, repository};
 

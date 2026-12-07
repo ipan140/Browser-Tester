@@ -2,7 +2,7 @@ use deadpool_redis::Pool as RedisPool;
 use sqlx::PgPool;
 use std::sync::Arc;
 
-use crate::config::AppConfig;
+use crate::core::config::AppConfig;
 
 #[derive(Clone)]
 pub struct AppState {

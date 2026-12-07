@@ -3,7 +3,7 @@ use axum::{
     Router,
 };
 
-use crate::state::AppState;
+use crate::core::state::AppState;
 use super::handler;
 
 pub fn router() -> Router<AppState> {

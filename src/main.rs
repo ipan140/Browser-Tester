@@ -1,8 +1,5 @@
-mod config;
-mod docs;
-mod error;
+mod core;
 mod modules;
-mod state;
 
 use std::net::SocketAddr;
 
@@ -14,7 +11,7 @@ use tower_http::{cors::CorsLayer, services::ServeDir, trace::TraceLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use utoipa::OpenApi;
 
-use crate::{config::AppConfig, docs::ApiDoc, state::AppState};
+use crate::core::{config::AppConfig, docs::ApiDoc, state::AppState};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

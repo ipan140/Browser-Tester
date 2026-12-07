@@ -4,7 +4,7 @@ use utoipa::{
 };
 
 use crate::{
-    error::ErrorResponse,
+    core::error::ErrorResponse,
     modules::{
         auth::{
             handler as auth_handler,

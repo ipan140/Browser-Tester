@@ -3,7 +3,7 @@ use std::path::Path;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::error::{AppError, AppResult};
+use crate::core::error::{AppError, AppResult};
 use super::{
     model::{FullRunReport, TestRunReport},
     repository,

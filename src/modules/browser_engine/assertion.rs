@@ -1,6 +1,6 @@
 use thirtyfour::prelude::*;
 
-use crate::error::{AppError, AppResult};
+use crate::core::error::{AppError, AppResult};
 
 pub async fn assert_text(driver: &WebDriver, selector: &str, expected: &str) -> AppResult<()> {
     let elem = driver

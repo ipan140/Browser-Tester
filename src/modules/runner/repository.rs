@@ -1,7 +1,7 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::error::AppResult;
+use crate::core::error::AppResult;
 
 pub async fn create_run(db: &PgPool, scenario_id: Uuid) -> AppResult<Uuid> {
     let id: Uuid = sqlx::query_scalar(

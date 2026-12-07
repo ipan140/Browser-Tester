@@ -1,7 +1,7 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::error::AppResult;
+use crate::core::error::AppResult;
 use super::model::{CreateProjectRequest, Project, UpdateProjectRequest};
 
 pub async fn list_projects(db: &PgPool) -> AppResult<Vec<Project>> {

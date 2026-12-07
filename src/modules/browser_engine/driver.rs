@@ -1,7 +1,7 @@
 use std::path::Path;
 use thirtyfour::prelude::*;
 
-use crate::error::{AppError, AppResult};
+use crate::core::error::{AppError, AppResult};
 
 pub async fn create_webdriver_session(webdriver_url: &str) -> AppResult<WebDriver> {
     let mut caps = DesiredCapabilities::chrome();

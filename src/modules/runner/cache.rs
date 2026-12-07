@@ -2,7 +2,7 @@ use deadpool_redis::Pool as RedisPool;
 use redis::AsyncCommands;
 use uuid::Uuid;
 
-use crate::error::AppResult;
+use crate::core::error::AppResult;
 use super::model::RunStatus;
 
 fn status_key(run_id: Uuid) -> String {

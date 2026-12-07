@@ -7,7 +7,7 @@ pub mod scenario;
 
 use axum::{middleware, Router};
 
-use crate::state::AppState;
+use crate::core::state::AppState;
 
 pub fn router(state: AppState) -> Router<AppState> {
     let protected = Router::new()
