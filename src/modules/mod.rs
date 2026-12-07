@@ -1,17 +1,26 @@
+pub mod auth;
 pub mod browser_engine;
 pub mod project;
 pub mod reporter;
 pub mod runner;
 pub mod scenario;
 
-use axum::Router;
+use axum::{middleware, Router};
 
 use crate::state::AppState;
 
-pub fn router() -> Router<AppState> {
-    Router::new()
+pub fn router(state: AppState) -> Router<AppState> {
+    let protected = Router::new()
         .nest("/projects", project::route::router())
         .nest("/scenarios", scenario::route::router())
         .nest("/runs", runner::route::router())
         .nest("/reports", reporter::route::router())
+        .route_layer(middleware::from_fn_with_state(
+            state,
+            auth::middleware::require_auth,
+        ));
+
+    Router::new()
+        .nest("/auth", auth::route::router())
+        .merge(protected)
 }

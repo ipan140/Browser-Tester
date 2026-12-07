@@ -1,18 +1,20 @@
 mod config;
+mod docs;
 mod error;
 mod modules;
 mod state;
 
 use std::net::SocketAddr;
 
-use axum::{routing::get, Json, Router};
+use axum::{response::Html, routing::get, Json, Router};
 use deadpool_redis::{Config as RedisConfig, Runtime};
 use serde_json::json;
 use sqlx::postgres::PgPoolOptions;
 use tower_http::{cors::CorsLayer, services::ServeDir, trace::TraceLayer};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+use utoipa::OpenApi;
 
-use crate::{config::AppConfig, state::AppState};
+use crate::{config::AppConfig, docs::ApiDoc, state::AppState};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -32,6 +34,9 @@ async fn main() -> anyhow::Result<()> {
         .connect(&config.database_url)
         .await?;
 
+    tracing::info!("Running database migrations...");
+    sqlx::migrate!("./migrations").run(&db).await?;
+
     tracing::info!("Connecting to Redis...");
     let redis_cfg = RedisConfig::from_url(&config.redis_url);
     let redis = redis_cfg.create_pool(Some(Runtime::Tokio1))?;
@@ -42,7 +47,9 @@ async fn main() -> anyhow::Result<()> {
 
     let app = Router::new()
         .route("/health", get(health_check))
-        .nest("/api/v1", modules::router())
+        .route("/api-docs/openapi.json", get(openapi_json))
+        .route("/swagger-ui", get(swagger_ui))
+        .nest("/api/v1", modules::router(state.clone()))
         .nest_service("/artifacts", ServeDir::new(artifacts_dir))
         .layer(TraceLayer::new_for_http())
         .layer(CorsLayer::permissive())
@@ -60,4 +67,30 @@ async fn health_check() -> Json<serde_json::Value> {
         "status": "ok",
         "service": "browser_tester"
     }))
+}
+
+async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
+    Json(ApiDoc::openapi())
+}
+
+async fn swagger_ui() -> Html<&'static str> {
+    Html(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>browser_tester API Docs</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+  <script>
+    window.onload = () => {
+      SwaggerUIBundle({ url: '/api-docs/openapi.json', dom_id: '#swagger-ui' });
+    };
+  </script>
+</body>
+</html>"#,
+    )
 }

@@ -8,6 +8,7 @@ pub struct AppConfig {
     pub redis_url: String,
     pub webdriver_url: String,
     pub artifacts_dir: String,
+    pub jwt_secret: String,
 }
 
 impl AppConfig {
@@ -25,6 +26,8 @@ impl AppConfig {
                 .unwrap_or_else(|_| "http://localhost:9515".to_string()),
             artifacts_dir: env::var("ARTIFACTS_DIR")
                 .unwrap_or_else(|_| "./artifacts".to_string()),
+            jwt_secret: env::var("JWT_SECRET")
+                .unwrap_or_else(|_| "super-secret-change-me-in-production".to_string()),
         })
     }
 }

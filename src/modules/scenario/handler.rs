@@ -57,3 +57,23 @@ pub async fn remove(
     service::delete_scenario(&state, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub async fn export_yaml(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> AppResult<String> {
+    let scenario = service::get_scenario(&state, id).await?;
+    let yaml = serde_yaml::to_string(&scenario)
+        .map_err(|e| crate::error::AppError::BadRequest(format!("YAML export error: {e}")))?;
+    Ok(yaml)
+}
+
+pub async fn import_yaml(
+    State(state): State<AppState>,
+    body: String,
+) -> AppResult<(StatusCode, Json<Scenario>)> {
+    let req: CreateScenarioRequest = serde_yaml::from_str(&body)
+        .map_err(|e| crate::error::AppError::BadRequest(format!("Invalid YAML: {e}")))?;
+    let scenario = service::create_scenario(&state, req).await?;
+    Ok((StatusCode::CREATED, Json(scenario)))
+}
