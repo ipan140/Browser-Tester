@@ -1,9 +1,10 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
+use utoipa::ToSchema;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct Scenario {
     pub id: Uuid,
     pub project_id: Uuid,
@@ -14,7 +15,7 @@ pub struct Scenario {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum TestStep {
     Goto {
@@ -43,7 +44,7 @@ pub enum TestStep {
     },
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateScenarioRequest {
     pub project_id: Uuid,
     pub name: String,
@@ -51,7 +52,7 @@ pub struct CreateScenarioRequest {
     pub steps: Vec<TestStep>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct UpdateScenarioRequest {
     pub name: Option<String>,
     pub description: Option<String>,

@@ -72,12 +72,28 @@ pub async fn trigger_run(state: AppState, scenario_id: Uuid) -> AppResult<RunSta
         let done_status = RunStatus {
             run_id,
             scenario_id,
-            status: final_status,
+            status: final_status.clone(),
             current_step: Some(total_steps),
             total_steps,
             updated_at: Utc::now(),
         };
         let _ = cache::set_run_status(&state.redis, &done_status).await;
+
+        if final_status == "failed" {
+            if let Some(webhook_url) = &state.config.webhook_url {
+                let payload = serde_json::json!({
+                    "event": "test_run_failed",
+                    "run_id": run_id,
+                    "scenario_id": scenario_id,
+                    "duration_ms": duration_ms,
+                    "error_message": err_msg,
+                });
+                let client = reqwest::Client::new();
+                if let Err(e) = client.post(webhook_url).json(&payload).send().await {
+                    tracing::warn!("Failed to send failure webhook: {e}");
+                }
+            }
+        }
     });
 
     Ok(initial_status)

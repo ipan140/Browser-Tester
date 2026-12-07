@@ -1,9 +1,10 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
+use utoipa::ToSchema;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct TestRunReport {
     pub id: Uuid,
     pub scenario_id: Uuid,
@@ -15,7 +16,7 @@ pub struct TestRunReport {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow, ToSchema)]
 pub struct StepResult {
     pub id: Uuid,
     pub run_id: Uuid,
@@ -28,7 +29,7 @@ pub struct StepResult {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 pub struct FullRunReport {
     pub run: TestRunReport,
     pub steps: Vec<StepResult>,

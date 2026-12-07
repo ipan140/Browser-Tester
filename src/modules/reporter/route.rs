@@ -11,4 +11,5 @@ pub fn router() -> Router<AppState> {
         .route("/", get(handler::list))
         .route("/:run_id", get(handler::get_one))
         .route("/:run_id/export", post(handler::export_json))
+        .route("/:run_id/markdown", get(handler::export_markdown))
 }

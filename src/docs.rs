@@ -3,7 +3,31 @@ use utoipa::{
     Modify, OpenApi,
 };
 
-use crate::modules::auth::model::{AuthResponse, LoginRequest, RegisterRequest};
+use crate::{
+    error::ErrorResponse,
+    modules::{
+        auth::{
+            handler as auth_handler,
+            model::{AuthResponse, LoginRequest, RegisterRequest},
+        },
+        project::{
+            handler as project_handler,
+            model::{CreateProjectRequest, Project, UpdateProjectRequest},
+        },
+        reporter::{
+            handler as reporter_handler,
+            model::{FullRunReport, StepResult, TestRunReport},
+        },
+        runner::{
+            handler as runner_handler,
+            model::{RunStatus, TriggerRunRequest},
+        },
+        scenario::{
+            handler as scenario_handler,
+            model::{CreateScenarioRequest, Scenario, TestStep, UpdateScenarioRequest},
+        },
+    },
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -12,8 +36,45 @@ use crate::modules::auth::model::{AuthResponse, LoginRequest, RegisterRequest};
         version = "0.1.0",
         description = "Automated Browser Testing & Synthetic Monitoring API (Rust + Axum + thirtyfour)"
     ),
+    paths(
+        auth_handler::register,
+        auth_handler::login,
+        project_handler::list,
+        project_handler::get_one,
+        project_handler::create,
+        project_handler::update,
+        project_handler::remove,
+        scenario_handler::list,
+        scenario_handler::get_one,
+        scenario_handler::create,
+        scenario_handler::update,
+        scenario_handler::remove,
+        runner_handler::trigger,
+        runner_handler::status,
+        reporter_handler::list,
+        reporter_handler::get_one,
+        reporter_handler::export_json,
+        reporter_handler::export_markdown,
+    ),
     components(
-        schemas(RegisterRequest, LoginRequest, AuthResponse)
+        schemas(
+            ErrorResponse,
+            RegisterRequest,
+            LoginRequest,
+            AuthResponse,
+            Project,
+            CreateProjectRequest,
+            UpdateProjectRequest,
+            Scenario,
+            TestStep,
+            CreateScenarioRequest,
+            UpdateScenarioRequest,
+            TriggerRunRequest,
+            RunStatus,
+            TestRunReport,
+            StepResult,
+            FullRunReport,
+        )
     ),
     modifiers(&SecurityAddon),
     tags(

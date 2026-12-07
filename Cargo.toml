@@ -35,6 +35,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 jsonwebtoken = "9"
 argon2 = "0.5"
 utoipa = { version = "5", features = ["axum_extras", "uuid", "chrono"] }
+reqwest = { version = "0.12", features = ["json"] }
 
 [profile.release]
 opt-level = "z"

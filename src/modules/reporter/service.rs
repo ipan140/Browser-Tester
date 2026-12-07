@@ -44,3 +44,33 @@ pub async fn export_report_json(
 
     Ok(file_path.to_string_lossy().to_string())
 }
+
+pub async fn export_report_markdown(db: &PgPool, run_id: Uuid) -> AppResult<String> {
+    let report = get_full_report(db, run_id).await?;
+    let mut md = format!(
+        "## Test Run Report: `{}`\n\n- **Scenario ID**: `{}`\n- **Status**: **{}**\n- **Duration**: {} ms\n",
+        report.run.id,
+        report.run.scenario_id,
+        report.run.status.to_uppercase(),
+        report.run.duration_ms.unwrap_or(0)
+    );
+
+    if let Some(err) = &report.run.error_message {
+        md.push_str(&format!("- **Error**: `{}`\n", err));
+    }
+
+    md.push_str("\n### Steps\n\n| # | Action | Status | Duration (ms) | Screenshot / Error |\n|---|---|---|---|---|\n");
+    for step in &report.steps {
+        let detail = step
+            .screenshot_path
+            .as_deref()
+            .or(step.error_message.as_deref())
+            .unwrap_or("-");
+        md.push_str(&format!(
+            "| {} | `{}` | {} | {} | `{}` |\n",
+            step.step_index, step.action, step.status, step.duration_ms, detail
+        ));
+    }
+
+    Ok(md)
+}

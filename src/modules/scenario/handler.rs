@@ -6,7 +6,7 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{error::AppResult, state::AppState};
+use crate::{error::{AppResult, ErrorResponse}, state::AppState};
 use super::{
     model::{CreateScenarioRequest, Scenario, UpdateScenarioRequest},
     service,
@@ -17,6 +17,17 @@ pub struct ListScenariosQuery {
     pub project_id: Option<Uuid>,
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/scenarios",
+    tag = "Scenarios",
+    security(("bearer_auth" = [])),
+    params(("project_id" = Option<Uuid>, Query, description = "Filter by project ID")),
+    responses(
+        (status = 200, description = "List scenarios", body = [Scenario]),
+        (status = 401, description = "Unauthorized", body = ErrorResponse)
+    )
+)]
 pub async fn list(
     State(state): State<AppState>,
     Query(query): Query<ListScenariosQuery>,
@@ -25,6 +36,18 @@ pub async fn list(
     Ok(Json(scenarios))
 }
 
+#[utoipa::path(
+    get,
+    path = "/api/v1/scenarios/{id}",
+    tag = "Scenarios",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "Scenario ID")),
+    responses(
+        (status = 200, description = "Scenario found", body = Scenario),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "Scenario not found", body = ErrorResponse)
+    )
+)]
 pub async fn get_one(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -33,6 +56,18 @@ pub async fn get_one(
     Ok(Json(scenario))
 }
 
+#[utoipa::path(
+    post,
+    path = "/api/v1/scenarios",
+    tag = "Scenarios",
+    security(("bearer_auth" = [])),
+    request_body = CreateScenarioRequest,
+    responses(
+        (status = 201, description = "Scenario created", body = Scenario),
+        (status = 400, description = "Bad request", body = ErrorResponse),
+        (status = 401, description = "Unauthorized", body = ErrorResponse)
+    )
+)]
 pub async fn create(
     State(state): State<AppState>,
     Json(payload): Json<CreateScenarioRequest>,
@@ -41,6 +76,19 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(scenario)))
 }
 
+#[utoipa::path(
+    put,
+    path = "/api/v1/scenarios/{id}",
+    tag = "Scenarios",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "Scenario ID")),
+    request_body = UpdateScenarioRequest,
+    responses(
+        (status = 200, description = "Scenario updated", body = Scenario),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "Scenario not found", body = ErrorResponse)
+    )
+)]
 pub async fn update(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -50,6 +98,18 @@ pub async fn update(
     Ok(Json(scenario))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/api/v1/scenarios/{id}",
+    tag = "Scenarios",
+    security(("bearer_auth" = [])),
+    params(("id" = Uuid, Path, description = "Scenario ID")),
+    responses(
+        (status = 204, description = "Scenario deleted"),
+        (status = 401, description = "Unauthorized", body = ErrorResponse),
+        (status = 404, description = "Scenario not found", body = ErrorResponse)
+    )
+)]
 pub async fn remove(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
