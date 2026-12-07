@@ -10,6 +10,9 @@ pub struct AppConfig {
     pub artifacts_dir: String,
     pub jwt_secret: String,
     pub webhook_url: Option<String>,
+    pub google_client_id: Option<String>,
+    pub google_client_secret: Option<String>,
+    pub google_redirect_url: Option<String>,
 }
 
 impl AppConfig {
@@ -29,6 +32,15 @@ impl AppConfig {
                 .unwrap_or_else(|_| "./artifacts".to_string()),
             jwt_secret: env::var("JWT_SECRET")?,
             webhook_url: env::var("WEBHOOK_URL")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
+            google_client_id: env::var("GOOGLE_CLIENT_ID")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
+            google_client_secret: env::var("GOOGLE_CLIENT_SECRET")
+                .ok()
+                .filter(|s| !s.trim().is_empty()),
+            google_redirect_url: env::var("GOOGLE_REDIRECT_URL")
                 .ok()
                 .filter(|s| !s.trim().is_empty()),
         })

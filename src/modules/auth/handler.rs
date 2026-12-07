@@ -1,8 +1,13 @@
-use axum::{extract::State, http::StatusCode, Json};
+use axum::{
+    extract::{Query, State},
+    http::StatusCode,
+    response::Redirect,
+    Json,
+};
 
 use crate::{error::{AppResult, ErrorResponse}, state::AppState};
 use super::{
-    model::{AuthResponse, LoginRequest, RegisterRequest},
+    model::{AuthResponse, GoogleCallbackQuery, LoginRequest, RegisterRequest},
     service,
 };
 
@@ -41,5 +46,37 @@ pub async fn login(
     Json(payload): Json<LoginRequest>,
 ) -> AppResult<Json<AuthResponse>> {
     let res = service::login(&state, payload).await?;
+    Ok(Json(res))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/google",
+    tag = "Auth",
+    responses(
+        (status = 307, description = "Redirect to Google OAuth consent screen"),
+        (status = 400, description = "Google OAuth not configured", body = ErrorResponse)
+    )
+)]
+pub async fn google_login(State(state): State<AppState>) -> AppResult<Redirect> {
+    let url = service::google_auth_url(&state)?;
+    Ok(Redirect::temporary(&url))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/auth/google/callback",
+    tag = "Auth",
+    params(("code" = String, Query, description = "Google OAuth authorization code")),
+    responses(
+        (status = 200, description = "Google login successful", body = AuthResponse),
+        (status = 401, description = "Google OAuth failed", body = ErrorResponse)
+    )
+)]
+pub async fn google_callback(
+    State(state): State<AppState>,
+    Query(query): Query<GoogleCallbackQuery>,
+) -> AppResult<Json<AuthResponse>> {
+    let res = service::google_callback(&state, &query.code).await?;
     Ok(Json(res))
 }

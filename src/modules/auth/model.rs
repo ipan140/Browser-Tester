@@ -10,8 +10,13 @@ pub struct User {
     pub email: String,
     pub name: String,
     #[serde(skip_serializing)]
-    pub password_hash: String,
+    pub password_hash: Option<String>,
     pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GoogleCallbackQuery {
+    pub code: String,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

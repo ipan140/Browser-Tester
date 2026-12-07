@@ -35,3 +35,19 @@ pub async fn find_by_email(db: &PgPool, email: &str) -> AppResult<Option<User>> 
 
     Ok(user)
 }
+
+pub async fn create_oauth_user(db: &PgPool, email: &str, name: &str) -> AppResult<User> {
+    let user = sqlx::query_as::<_, User>(
+        r#"
+        INSERT INTO users (email, name, password_hash)
+        VALUES ($1, $2, NULL)
+        RETURNING id, email, name, password_hash, created_at
+        "#,
+    )
+    .bind(email)
+    .bind(name)
+    .fetch_one(db)
+    .await?;
+
+    Ok(user)
+}

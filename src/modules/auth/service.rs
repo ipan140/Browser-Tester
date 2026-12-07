@@ -47,7 +47,12 @@ pub async fn login(state: &AppState, req: LoginRequest) -> AppResult<AuthRespons
         .await?
         .ok_or_else(|| AppError::Unauthorized("Invalid email or password".into()))?;
 
-    let parsed_hash = PasswordHash::new(&user.password_hash)
+    let password_hash = user
+        .password_hash
+        .as_deref()
+        .ok_or_else(|| AppError::Unauthorized("Please sign in with Google".into()))?;
+
+    let parsed_hash = PasswordHash::new(password_hash)
         .map_err(|e| anyhow::anyhow!("Invalid stored password hash: {e}"))?;
 
     Argon2::default()
@@ -91,4 +96,89 @@ fn generate_jwt(user_id: uuid::Uuid, email: &str, secret: &str) -> AppResult<Str
     .map_err(|e| anyhow::anyhow!("Failed to generate JWT: {e}"))?;
 
     Ok(token)
+}
+
+pub fn google_auth_url(state: &AppState) -> AppResult<String> {
+    let client_id = state
+        .config
+        .google_client_id
+        .as_deref()
+        .ok_or_else(|| AppError::BadRequest("GOOGLE_CLIENT_ID is not configured".into()))?;
+    let redirect_uri = state
+        .config
+        .google_redirect_url
+        .as_deref()
+        .ok_or_else(|| AppError::BadRequest("GOOGLE_REDIRECT_URL is not configured".into()))?;
+
+    Ok(format!(
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}&response_type=code&scope=openid%20email%20profile",
+        client_id, redirect_uri
+    ))
+}
+
+pub async fn google_callback(state: &AppState, code: &str) -> AppResult<AuthResponse> {
+    let client_id = state
+        .config
+        .google_client_id
+        .as_deref()
+        .ok_or_else(|| AppError::BadRequest("GOOGLE_CLIENT_ID is not configured".into()))?;
+    let client_secret = state
+        .config
+        .google_client_secret
+        .as_deref()
+        .ok_or_else(|| AppError::BadRequest("GOOGLE_CLIENT_SECRET is not configured".into()))?;
+    let redirect_uri = state
+        .config
+        .google_redirect_url
+        .as_deref()
+        .ok_or_else(|| AppError::BadRequest("GOOGLE_REDIRECT_URL is not configured".into()))?;
+
+    let http = reqwest::Client::new();
+    let token_res: serde_json::Value = http
+        .post("https://oauth2.googleapis.com/token")
+        .form(&[
+            ("code", code),
+            ("client_id", client_id),
+            ("client_secret", client_secret),
+            ("redirect_uri", redirect_uri),
+            ("grant_type", "authorization_code"),
+        ])
+        .send()
+        .await
+        .map_err(|e| anyhow::anyhow!("Google token request failed: {e}"))?
+        .json()
+        .await
+        .map_err(|e| anyhow::anyhow!("Invalid Google token response: {e}"))?;
+
+    let access_token = token_res["access_token"]
+        .as_str()
+        .ok_or_else(|| AppError::Unauthorized("Failed to obtain Google access token".into()))?;
+
+    let user_info: serde_json::Value = http
+        .get("https://www.googleapis.com/oauth2/v2/userinfo")
+        .bearer_auth(access_token)
+        .send()
+        .await
+        .map_err(|e| anyhow::anyhow!("Google userinfo request failed: {e}"))?
+        .json()
+        .await
+        .map_err(|e| anyhow::anyhow!("Invalid Google userinfo response: {e}"))?;
+
+    let email = user_info["email"]
+        .as_str()
+        .ok_or_else(|| AppError::Unauthorized("Google account has no email".into()))?;
+    let name = user_info["name"].as_str().unwrap_or(email);
+
+    let user = match repository::find_by_email(&state.db, email).await? {
+        Some(existing) => existing,
+        None => repository::create_oauth_user(&state.db, email, name).await?,
+    };
+
+    let token = generate_jwt(user.id, &user.email, &state.config.jwt_secret)?;
+    Ok(AuthResponse {
+        token,
+        user_id: user.id,
+        email: user.email,
+        name: user.name,
+    })
 }

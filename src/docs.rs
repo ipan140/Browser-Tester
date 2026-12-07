@@ -39,6 +39,8 @@ use crate::{
     paths(
         auth_handler::register,
         auth_handler::login,
+        auth_handler::google_login,
+        auth_handler::google_callback,
         project_handler::list,
         project_handler::get_one,
         project_handler::create,
