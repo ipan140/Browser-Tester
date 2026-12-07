@@ -1,0 +1,42 @@
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::error::AppResult;
+
+pub async fn create_run(db: &PgPool, scenario_id: Uuid) -> AppResult<Uuid> {
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO test_runs (scenario_id, status, started_at) VALUES ($1, 'running', NOW()) RETURNING id",
+    )
+    .bind(scenario_id)
+    .fetch_one(db)
+    .await?;
+
+    Ok(id)
+}
+
+pub async fn finish_run(
+    db: &PgPool,
+    run_id: Uuid,
+    status: &str,
+    duration_ms: i64,
+    error_message: Option<&str>,
+) -> AppResult<()> {
+    sqlx::query(
+        r#"
+        UPDATE test_runs
+        SET status = $2,
+            finished_at = NOW(),
+            duration_ms = $3,
+            error_message = $4
+        WHERE id = $1
+        "#,
+    )
+    .bind(run_id)
+    .bind(status)
+    .bind(duration_ms)
+    .bind(error_message)
+    .execute(db)
+    .await?;
+
+    Ok(())
+}

@@ -1,0 +1,153 @@
+use std::time::{Duration, Instant};
+use thirtyfour::prelude::*;
+use uuid::Uuid;
+
+use crate::{
+    error::{AppError, AppResult},
+    modules::scenario::model::TestStep,
+    state::AppState,
+};
+use super::{assertion, driver, model::StepExecutionLog};
+
+pub async fn execute_scenario(
+    state: &AppState,
+    run_id: Uuid,
+    base_url: &str,
+    steps: &[TestStep],
+) -> AppResult<Vec<StepExecutionLog>> {
+    let wd = driver::create_webdriver_session(&state.config.webdriver_url).await?;
+    let mut logs = Vec::with_capacity(steps.len());
+
+    for (idx, step) in steps.iter().enumerate() {
+        let step_start = Instant::now();
+        let action_name = step_action_name(step);
+
+        let step_res = execute_single_step(&wd, &state.config.artifacts_dir, run_id, idx, base_url, step).await;
+        let duration_ms = step_start.elapsed().as_millis();
+
+        match step_res {
+            Ok(screenshot_path) => {
+                logs.push(StepExecutionLog {
+                    step_index: idx,
+                    action: action_name,
+                    status: "passed".to_string(),
+                    duration_ms,
+                    error_message: None,
+                    screenshot_path,
+                });
+            }
+            Err(err) => {
+                let fail_shot = driver::capture_screenshot(
+                    &wd,
+                    &state.config.artifacts_dir,
+                    &format!("{run_id}_step_{idx}_failed"),
+                )
+                .await
+                .ok();
+
+                logs.push(StepExecutionLog {
+                    step_index: idx,
+                    action: action_name,
+                    status: "failed".to_string(),
+                    duration_ms,
+                    error_message: Some(err.to_string()),
+                    screenshot_path: fail_shot,
+                });
+
+                let _ = wd.quit().await;
+                return Err(err);
+            }
+        }
+    }
+
+    let _ = wd.quit().await;
+    Ok(logs)
+}
+
+async fn execute_single_step(
+    wd: &WebDriver,
+    artifacts_dir: &str,
+    run_id: Uuid,
+    idx: usize,
+    base_url: &str,
+    step: &TestStep,
+) -> AppResult<Option<String>> {
+    match step {
+        TestStep::Goto { path } => {
+            let url = if path.starts_with("http://") || path.starts_with("https://") {
+                path.clone()
+            } else {
+                format!("{}{}", base_url.trim_end_matches('/'), path)
+            };
+            wd.goto(&url)
+                .await
+                .map_err(|e| AppError::Browser(format!("Goto '{url}' failed: {e}")))?;
+            Ok(None)
+        }
+        TestStep::Fill { selector, value } => {
+            let elem = wd
+                .query(By::Css(selector))
+                .wait(Duration::from_secs(10), Duration::from_millis(250))
+                .first()
+                .await
+                .map_err(|e| AppError::Browser(format!("Fill '{selector}' not found: {e}")))?;
+            elem.send_keys(value)
+                .await
+                .map_err(|e| AppError::Browser(format!("Fill '{selector}' failed: {e}")))?;
+            Ok(None)
+        }
+        TestStep::Click { selector } => {
+            let elem = wd
+                .query(By::Css(selector))
+                .wait(Duration::from_secs(10), Duration::from_millis(250))
+                .first()
+                .await
+                .map_err(|e| AppError::Browser(format!("Click '{selector}' not found: {e}")))?;
+            elem.click()
+                .await
+                .map_err(|e| AppError::Browser(format!("Click '{selector}' failed: {e}")))?;
+            Ok(None)
+        }
+        TestStep::WaitForSelector {
+            selector,
+            timeout_ms,
+        } => {
+            let timeout = Duration::from_millis(timeout_ms.unwrap_or(10_000));
+            wd.query(By::Css(selector))
+                .wait(timeout, Duration::from_millis(250))
+                .first()
+                .await
+                .map_err(|e| AppError::Browser(format!("Wait for '{selector}' timed out: {e}")))?;
+            Ok(None)
+        }
+        TestStep::AssertText { selector, expected } => {
+            assertion::assert_text(wd, selector, expected).await?;
+            Ok(None)
+        }
+        TestStep::AssertUrl { contains } => {
+            assertion::assert_url(wd, contains).await?;
+            Ok(None)
+        }
+        TestStep::Screenshot { name } => {
+            let path = driver::capture_screenshot(
+                wd,
+                artifacts_dir,
+                &format!("{run_id}_step_{idx}_{name}"),
+            )
+            .await?;
+            Ok(Some(path))
+        }
+    }
+}
+
+fn step_action_name(step: &TestStep) -> String {
+    match step {
+        TestStep::Goto { .. } => "goto".to_string(),
+        TestStep::Fill { .. } => "fill".to_string(),
+        TestStep::Click { .. } => "click".to_string(),
+        TestStep::WaitForSelector { .. } => "wait_for_selector".to_string(),
+        TestStep::AssertText { .. } => "assert_text".to_string(),
+        TestStep::AssertUrl { .. } => "assert_url".to_string(),
+        TestStep::Screenshot { .. } => "screenshot".to_string(),
+    }
+}

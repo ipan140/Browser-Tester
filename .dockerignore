@@ -1,0 +1,7 @@
+target/
+artifacts/screenshots/*.png
+artifacts/reports/*
+.git/
+.env
+docker-compose.yml
+*.log
