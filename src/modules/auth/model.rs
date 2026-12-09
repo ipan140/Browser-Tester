@@ -46,3 +46,10 @@ pub struct Claims {
     pub email: String,
     pub exp: usize,
 }
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct UpdateProfileRequest {
+    pub name: String,
+    pub email: String,
+    pub password: Option<String>,
+}

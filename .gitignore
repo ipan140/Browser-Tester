@@ -11,3 +11,7 @@ storage/temp/*
 !storage/uploads/.gitkeep
 !storage/thumbnails/.gitkeep
 !storage/temp/.gitkeep
+
+artifacts/
+chromedriver-win64/
+chromedriver.exe

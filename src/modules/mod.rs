@@ -11,6 +11,7 @@ use crate::core::state::AppState;
 
 pub fn router(state: AppState) -> Router<AppState> {
     let protected = Router::new()
+        .route("/auth/profile", axum::routing::put(auth::handler::update_profile))
         .nest("/projects", project::route::router())
         .nest("/scenarios", scenario::route::router())
         .nest("/runs", runner::route::router())

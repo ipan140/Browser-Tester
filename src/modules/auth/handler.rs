@@ -80,3 +80,41 @@ pub async fn google_callback(
     let res = service::google_callback(&state, &query.code).await?;
     Ok(Json(res))
 }
+
+pub async fn update_profile(
+    axum::extract::State(state): axum::extract::State<crate::core::state::AppState>,
+    axum::Extension(claims): axum::Extension<super::model::Claims>,
+    axum::Json(payload): axum::Json<super::model::UpdateProfileRequest>,
+) -> crate::core::error::AppResult<axum::Json<super::model::User>> {
+    let user = if let Some(pw) = payload.password.filter(|p| !p.trim().is_empty()) {
+        use argon2::{
+            password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
+            Argon2,
+        };
+        let salt = SaltString::generate(&mut OsRng);
+        let hash = Argon2::default()
+            .hash_password(pw.as_bytes(), &salt)
+            .map_err(|e| crate::core::error::AppError::Internal(anyhow::anyhow!("Failed to hash password: {e}")))?
+            .to_string();
+        sqlx::query_as::<_, super::model::User>(
+            "UPDATE users SET name = $1, email = $2, password_hash = $3 WHERE id = $4 RETURNING *",
+        )
+        .bind(&payload.name)
+        .bind(&payload.email)
+        .bind(hash)
+        .bind(claims.sub)
+        .fetch_one(&state.db)
+        .await?
+    } else {
+        sqlx::query_as::<_, super::model::User>(
+            "UPDATE users SET name = $1, email = $2 WHERE id = $3 RETURNING *",
+        )
+        .bind(&payload.name)
+        .bind(&payload.email)
+        .bind(claims.sub)
+        .fetch_one(&state.db)
+        .await?
+    };
+
+    Ok(axum::Json(user))
+}

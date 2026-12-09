@@ -45,6 +45,7 @@ pub enum TestStep {
     Screenshot {
         name: String,
     },
+    CheckErrors,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

@@ -148,6 +148,20 @@ async fn execute_single_step(
             .await?;
             Ok(Some(path))
         }
+        TestStep::CheckErrors => {
+            let res = wd
+                .execute(
+                    "return (window.__bt_errors && window.__bt_errors.length) ? window.__bt_errors.join('; ') : '';",
+                    vec![],
+                )
+                .await
+                .map_err(|e| AppError::Browser(format!("Failed to check console errors: {e}")))?;
+            let err_str = res.json().as_str().unwrap_or("").to_string();
+            if !err_str.is_empty() {
+                return Err(AppError::Browser(format!("Console errors detected: {err_str}")));
+            }
+            Ok(None)
+        }
     }
 }
 
@@ -161,5 +175,6 @@ fn step_action_name(step: &TestStep) -> String {
         TestStep::AssertText { .. } => "assert_text".to_string(),
         TestStep::AssertUrl { .. } => "assert_url".to_string(),
         TestStep::Screenshot { .. } => "screenshot".to_string(),
+        TestStep::CheckErrors => "check_errors".to_string(),
     }
 }

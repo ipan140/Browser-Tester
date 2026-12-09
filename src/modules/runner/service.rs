@@ -100,7 +100,24 @@ pub async fn trigger_run(state: AppState, scenario_id: Uuid) -> AppResult<RunSta
 }
 
 pub async fn get_run_status(state: &AppState, run_id: Uuid) -> AppResult<RunStatus> {
-    cache::get_run_status(&state.redis, run_id)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("Run status for {run_id} not found")))
+    if let Ok(Some(status)) = cache::get_run_status(&state.redis, run_id).await {
+        return Ok(status);
+    }
+
+    let row = sqlx::query_as::<_, (Uuid, Uuid, String, chrono::DateTime<chrono::Utc>)>(
+        "SELECT id, scenario_id, status, created_at FROM test_runs WHERE id = $1",
+    )
+    .bind(run_id)
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("Run status for {run_id} not found")))?;
+
+    Ok(RunStatus {
+        run_id: row.0,
+        scenario_id: row.1,
+        status: row.2,
+        current_step: None,
+        total_steps: 0,
+        updated_at: row.3,
+    })
 }
