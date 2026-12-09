@@ -11,6 +11,8 @@ pub async fn create_webdriver_session(webdriver_url: &str) -> AppResult<WebDrive
     } else {
         caps.add_arg("--start-maximized")
             .map_err(|e| AppError::Browser(format!("Failed to add chrome arg: {e}")))?;
+        caps.add_arg("--auto-open-devtools-for-tabs")
+            .map_err(|e| AppError::Browser(format!("Failed to add chrome arg: {e}")))?;
     }
     caps.add_arg("--no-sandbox")
         .map_err(|e| AppError::Browser(format!("Failed to add chrome arg: {e}")))?;
