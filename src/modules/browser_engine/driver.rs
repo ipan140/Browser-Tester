@@ -5,8 +5,13 @@ use crate::core::error::{AppError, AppResult};
 
 pub async fn create_webdriver_session(webdriver_url: &str) -> AppResult<WebDriver> {
     let mut caps = DesiredCapabilities::chrome();
-    caps.add_arg("--headless=new")
-        .map_err(|e| AppError::Browser(format!("Failed to add chrome arg: {e}")))?;
+    if std::env::var("HEADLESS").as_deref() == Ok("true") {
+        caps.add_arg("--headless=new")
+            .map_err(|e| AppError::Browser(format!("Failed to add chrome arg: {e}")))?;
+    } else {
+        caps.add_arg("--start-maximized")
+            .map_err(|e| AppError::Browser(format!("Failed to add chrome arg: {e}")))?;
+    }
     caps.add_arg("--no-sandbox")
         .map_err(|e| AppError::Browser(format!("Failed to add chrome arg: {e}")))?;
     caps.add_arg("--disable-dev-shm-usage")

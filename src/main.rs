@@ -53,8 +53,37 @@ async fn main() -> anyhow::Result<()> {
         .with_state(state);
 
     tracing::info!("Listening on http://{}", addr);
+    let chromedriver_bin = [
+        "./chromedriver-win64/chromedriver.exe",
+        "./chromedriver.exe",
+        "chromedriver",
+    ]
+    .into_iter()
+    .find(|p| !p.starts_with("./") || std::path::Path::new(p).exists())
+    .unwrap_or("chromedriver");
+
+    let mut chromedriver_child = match std::process::Command::new(chromedriver_bin)
+        .arg("--port=9515")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(child) => {
+            tracing::info!("Auto-started chromedriver on port 9515 (PID: {})", child.id());
+            Some(child)
+        }
+        Err(e) => {
+            tracing::warn!("Could not auto-start chromedriver on port 9515: {}", e);
+            None
+        }
+    };
+
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
+
+    if let Some(mut child) = chromedriver_child.take() {
+        let _ = child.kill();
+    }
 
     Ok(())
 }

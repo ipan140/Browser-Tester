@@ -35,6 +35,13 @@ pub async fn execute_scenario(
                     error_message: None,
                     screenshot_path,
                 });
+                if let Ok(Some(mut st)) =
+                    crate::modules::runner::cache::get_run_status(&state.redis, run_id).await
+                {
+                    st.current_step = Some(idx + 1);
+                    st.updated_at = chrono::Utc::now();
+                    let _ = crate::modules::runner::cache::set_run_status(&state.redis, &st).await;
+                }
             }
             Err(err) => {
                 let fail_shot = driver::capture_screenshot(
@@ -120,6 +127,10 @@ async fn execute_single_step(
                 .map_err(|e| AppError::Browser(format!("Wait for '{selector}' timed out: {e}")))?;
             Ok(None)
         }
+        TestStep::Wait { ms } => {
+            tokio::time::sleep(Duration::from_millis(*ms)).await;
+            Ok(None)
+        }
         TestStep::AssertText { selector, expected } => {
             assertion::assert_text(wd, selector, expected).await?;
             Ok(None)
@@ -146,6 +157,7 @@ fn step_action_name(step: &TestStep) -> String {
         TestStep::Fill { .. } => "fill".to_string(),
         TestStep::Click { .. } => "click".to_string(),
         TestStep::WaitForSelector { .. } => "wait_for_selector".to_string(),
+        TestStep::Wait { .. } => "wait".to_string(),
         TestStep::AssertText { .. } => "assert_text".to_string(),
         TestStep::AssertUrl { .. } => "assert_url".to_string(),
         TestStep::Screenshot { .. } => "screenshot".to_string(),

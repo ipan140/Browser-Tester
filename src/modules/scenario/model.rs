@@ -32,6 +32,9 @@ pub enum TestStep {
         selector: String,
         timeout_ms: Option<u64>,
     },
+    Wait {
+        ms: u64,
+    },
     AssertText {
         selector: String,
         expected: String,
