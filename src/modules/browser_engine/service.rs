@@ -162,6 +162,38 @@ async fn execute_single_step(
             }
             Ok(None)
         }
+        TestStep::SetViewport { width, height } => {
+            wd.set_window_rect(0, 0, *width, *height)
+                .await
+                .map_err(|e| AppError::Browser(format!("Failed to set viewport {width}x{height}: {e}")))?;
+            Ok(None)
+        }
+        TestStep::ApiRequest {
+            method,
+            url,
+            expected_status,
+        } => {
+            let client = reqwest::Client::new();
+            let m: reqwest::Method = method.to_uppercase().parse().unwrap_or(reqwest::Method::GET);
+            let res = client
+                .request(m, url)
+                .send()
+                .await
+                .map_err(|e| AppError::Browser(format!("API request {method} {url} failed: {e}")))?;
+            let status = res.status().as_u16();
+            if let Some(exp) = expected_status {
+                if status != *exp {
+                    return Err(AppError::Browser(format!(
+                        "API {method} {url} returned {status}, expected {exp}"
+                    )));
+                }
+            } else if status >= 400 {
+                return Err(AppError::Browser(format!(
+                    "API {method} {url} returned error status {status}"
+                )));
+            }
+            Ok(None)
+        }
     }
 }
 
@@ -176,5 +208,7 @@ fn step_action_name(step: &TestStep) -> String {
         TestStep::AssertUrl { .. } => "assert_url".to_string(),
         TestStep::Screenshot { .. } => "screenshot".to_string(),
         TestStep::CheckErrors => "check_errors".to_string(),
+        TestStep::SetViewport { .. } => "set_viewport".to_string(),
+        TestStep::ApiRequest { .. } => "api_request".to_string(),
     }
 }

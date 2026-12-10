@@ -46,6 +46,15 @@ pub enum TestStep {
         name: String,
     },
     CheckErrors,
+    SetViewport {
+        width: u32,
+        height: u32,
+    },
+    ApiRequest {
+        method: String,
+        url: String,
+        expected_status: Option<u16>,
+    },
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
