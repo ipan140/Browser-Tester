@@ -14,6 +14,29 @@ pub async fn create_run(db: &PgPool, scenario_id: Uuid) -> AppResult<Uuid> {
     Ok(id)
 }
 
+/// Buat run yang menandai dirinya sebagai percobaan ulang dari run lain.
+pub async fn create_retry_run(
+    db: &PgPool,
+    scenario_id: Uuid,
+    retry_of: Uuid,
+    attempt: i32,
+) -> AppResult<Uuid> {
+    let id: Uuid = sqlx::query_scalar(
+        r#"
+        INSERT INTO test_runs (scenario_id, status, started_at, retry_of, attempt)
+        VALUES ($1, 'running', NOW(), $2, $3)
+        RETURNING id
+        "#,
+    )
+    .bind(scenario_id)
+    .bind(retry_of)
+    .bind(attempt)
+    .fetch_one(db)
+    .await?;
+
+    Ok(id)
+}
+
 pub async fn finish_run(
     db: &PgPool,
     run_id: Uuid,

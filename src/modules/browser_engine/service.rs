@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use thirtyfour::prelude::*;
 use uuid::Uuid;
@@ -9,13 +10,154 @@ use crate::{
 };
 use super::{assertion, driver, model::StepExecutionLog};
 
-pub async fn execute_scenario(
+/// Substitusi `{{KEY}}` pada teks dengan nilai dari `env_vars` project.
+///
+/// Memungkinkan step menulis `{{USER_LOGIN}}` alih-alih kredensial asli,
+/// sehingga secret tetap di server dan scenario bisa dipakai lintas environment.
+fn substitute(text: &str, vars: &HashMap<String, String>) -> String {
+    if !text.contains("{{") {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let bytes: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == '{' && i + 1 < bytes.len() && bytes[i + 1] == '{' {
+            if let Some(close) = (i + 2..bytes.len().saturating_sub(1))
+                .find(|&j| bytes[j] == '}' && bytes[j + 1] == '}')
+            {
+                let key: String = bytes[i + 2..close].iter().collect();
+                let trimmed = key.trim();
+                if let Some(val) = vars.get(trimmed) {
+                    out.push_str(val);
+                } else {
+                    // Variabel tidak dikenal: biarkan apa adanya agar terlihat di log.
+                    out.push_str("{{");
+                    out.push_str(trimmed);
+                    out.push_str("}}");
+                }
+                i = close + 2;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    out
+}
+
+fn vars_from_env(env: &serde_json::Value) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    if let Some(obj) = env.as_object() {
+        for (k, v) in obj {
+            let s = match v {
+                serde_json::Value::String(s) => s.clone(),
+                serde_json::Value::Null => String::new(),
+                other => other.to_string(),
+            };
+            map.insert(k.clone(), s);
+        }
+    }
+    map
+}
+
+/// Terapkan substitusi `{{VAR}}` pada semua field string sebuah step.
+fn substitute_step(step: &TestStep, vars: &HashMap<String, String>) -> TestStep {
+    if vars.is_empty() {
+        return step.clone();
+    }
+    let s = |v: &str| substitute(v, vars);
+
+    match step {
+        TestStep::Goto { path } => TestStep::Goto { path: s(path) },
+        TestStep::Fill { selector, value } => TestStep::Fill {
+            selector: s(selector),
+            value: s(value),
+        },
+        TestStep::Click { selector } => TestStep::Click { selector: s(selector) },
+        TestStep::Hover { selector } => TestStep::Hover { selector: s(selector) },
+        TestStep::SelectOption { selector, value } => TestStep::SelectOption {
+            selector: s(selector),
+            value: s(value),
+        },
+        TestStep::PressKey { selector, key } => TestStep::PressKey {
+            selector: selector.as_ref().map(|v| s(v)),
+            key: s(key),
+        },
+        TestStep::Scroll { y } => TestStep::Scroll { y: *y },
+        TestStep::WaitForSelector { selector, timeout_ms } => TestStep::WaitForSelector {
+            selector: s(selector),
+            timeout_ms: *timeout_ms,
+        },
+        TestStep::Wait { ms } => TestStep::Wait { ms: *ms },
+        TestStep::AssertText { selector, expected } => TestStep::AssertText {
+            selector: s(selector),
+            expected: s(expected),
+        },
+        TestStep::AssertUrl { contains } => TestStep::AssertUrl { contains: s(contains) },
+        TestStep::AssertVisible { selector } => TestStep::AssertVisible { selector: s(selector) },
+        TestStep::AssertNotPresent { selector } => TestStep::AssertNotPresent {
+            selector: s(selector),
+        },
+        TestStep::AssertCount { selector, expected } => TestStep::AssertCount {
+            selector: s(selector),
+            expected: *expected,
+        },
+        TestStep::AssertAttribute {
+            selector,
+            attribute,
+            value,
+        } => TestStep::AssertAttribute {
+            selector: s(selector),
+            attribute: s(attribute),
+            value: s(value),
+        },
+        TestStep::AssertValue { selector, value } => TestStep::AssertValue {
+            selector: s(selector),
+            value: s(value),
+        },
+        TestStep::Screenshot { name } => TestStep::Screenshot { name: s(name) },
+        TestStep::CheckErrors => TestStep::CheckErrors,
+        TestStep::SetViewport { width, height } => TestStep::SetViewport {
+            width: *width,
+            height: *height,
+        },
+        TestStep::ExecuteJs { script } => TestStep::ExecuteJs { script: s(script) },
+        TestStep::ApiRequest {
+            method,
+            url,
+            expected_status,
+        } => TestStep::ApiRequest {
+            method: s(method),
+            url: s(url),
+            expected_status: *expected_status,
+        },
+    }
+}
+
+pub async fn execute_scenario_with_env(
     state: &AppState,
     run_id: Uuid,
     base_url: &str,
     steps: &[TestStep],
+    env_vars: &serde_json::Value,
 ) -> AppResult<Vec<StepExecutionLog>> {
+    let vars = vars_from_env(env_vars);
+    // Substitusi variabel pada seluruh step sebelum dijalankan.
+    let steps: Vec<TestStep> = steps
+        .iter()
+        .map(|s| substitute_step(s, &vars))
+        .collect();
+    let steps = &steps[..];
+
     let wd = driver::create_webdriver_session(&state.config.webdriver_url).await?;
+    // Pasang collector lewat CDP agar bertahan lintas navigasi dan menangkap
+    // error yang terjadi saat halaman dimuat (sebelum script apa pun jalan).
+    if let Err(e) = driver::install_error_collector_persistent(&wd).await {
+        tracing::warn!("Gagal memasang error collector persisten: {e}");
+        // Fallback: setidaknya dokumen saat ini punya collector.
+        let _ = driver::install_error_collector(&wd).await;
+    }
     let mut logs = Vec::with_capacity(steps.len());
 
     for (idx, step) in steps.iter().enumerate() {
@@ -89,6 +231,8 @@ async fn execute_single_step(
             wd.goto(&url)
                 .await
                 .map_err(|e| AppError::Browser(format!("Goto '{url}' failed: {e}")))?;
+            // Navigasi menghapus state window → pasang ulang penampung error.
+            let _ = driver::install_error_collector(wd).await;
             Ok(None)
         }
         TestStep::Fill { selector, value } => {
@@ -113,6 +257,73 @@ async fn execute_single_step(
             elem.click()
                 .await
                 .map_err(|e| AppError::Browser(format!("Click '{selector}' failed: {e}")))?;
+            // Click bisa memicu navigasi → pastikan penampung error terpasang lagi.
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let _ = driver::install_error_collector(wd).await;
+            Ok(None)
+        }
+        TestStep::Hover { selector } => {
+            let elem = wd
+                .query(By::Css(selector))
+                .wait(Duration::from_secs(10), Duration::from_millis(250))
+                .first()
+                .await
+                .map_err(|e| AppError::Browser(format!("Hover '{selector}' not found: {e}")))?;
+            wd.action_chain()
+                .move_to_element_center(&elem)
+                .perform()
+                .await
+                .map_err(|e| AppError::Browser(format!("Hover '{selector}' failed: {e}")))?;
+            Ok(None)
+        }
+        TestStep::SelectOption { selector, value } => {
+            let elem = wd
+                .query(By::Css(selector))
+                .wait(Duration::from_secs(10), Duration::from_millis(250))
+                .first()
+                .await
+                .map_err(|e| AppError::Browser(format!("Select '{selector}' not found: {e}")))?;
+            elem.click()
+                .await
+                .map_err(|e| AppError::Browser(format!("Open select '{selector}' failed: {e}")))?;
+            elem.send_keys(value)
+                .await
+                .map_err(|e| AppError::Browser(format!("Select '{selector}' = '{value}' failed: {e}")))?;
+            Ok(None)
+        }
+        TestStep::PressKey { selector, key } => {
+            match selector {
+                Some(sel) if !sel.trim().is_empty() => {
+                    let elem = wd
+                        .query(By::Css(sel))
+                        .wait(Duration::from_secs(10), Duration::from_millis(250))
+                        .first()
+                        .await
+                        .map_err(|e| AppError::Browser(format!("PressKey '{sel}' not found: {e}")))?;
+                    elem.send_keys(key)
+                        .await
+                        .map_err(|e| AppError::Browser(format!("PressKey '{sel}' failed: {e}")))?;
+                }
+                _ => {
+                    // key_down menerima satu karakter; pakai karakter pertama.
+                    let ch = key.chars().next().unwrap_or('\u{E007}');
+                    wd.action_chain()
+                        .key_down(ch)
+                        .key_up(ch)
+                        .perform()
+                        .await
+                        .map_err(|e| AppError::Browser(format!("PressKey '{key}' failed: {e}")))?;
+                }
+            }
+            Ok(None)
+        }
+        TestStep::Scroll { y } => {
+            wd.execute(
+                &format!("window.scrollBy(0, {y}); return window.scrollY;"),
+                Vec::new(),
+            )
+            .await
+            .map_err(|e| AppError::Browser(format!("Scroll failed: {e}")))?;
             Ok(None)
         }
         TestStep::WaitForSelector {
@@ -139,6 +350,36 @@ async fn execute_single_step(
             assertion::assert_url(wd, contains).await?;
             Ok(None)
         }
+        TestStep::AssertVisible { selector } => {
+            assertion::assert_visible(wd, selector).await?;
+            Ok(None)
+        }
+        TestStep::AssertNotPresent { selector } => {
+            assertion::assert_not_present(wd, selector).await?;
+            Ok(None)
+        }
+        TestStep::AssertCount { selector, expected } => {
+            assertion::assert_count(wd, selector, *expected).await?;
+            Ok(None)
+        }
+        TestStep::AssertAttribute {
+            selector,
+            attribute,
+            value,
+        } => {
+            assertion::assert_attribute(wd, selector, attribute, value).await?;
+            Ok(None)
+        }
+        TestStep::AssertValue { selector, value } => {
+            assertion::assert_value(wd, selector, value).await?;
+            Ok(None)
+        }
+        TestStep::ExecuteJs { script } => {
+            wd.execute(script, Vec::new())
+                .await
+                .map_err(|e| AppError::Browser(format!("Execute JS failed: {e}")))?;
+            Ok(None)
+        }
         TestStep::Screenshot { name } => {
             let path = driver::capture_screenshot(
                 wd,
@@ -149,16 +390,15 @@ async fn execute_single_step(
             Ok(Some(path))
         }
         TestStep::CheckErrors => {
-            let res = wd
-                .execute(
-                    "return (window.__bt_errors && window.__bt_errors.length) ? window.__bt_errors.join('; ') : '';",
-                    vec![],
-                )
-                .await
-                .map_err(|e| AppError::Browser(format!("Failed to check console errors: {e}")))?;
-            let err_str = res.json().as_str().unwrap_or("").to_string();
-            if !err_str.is_empty() {
-                return Err(AppError::Browser(format!("Console errors detected: {err_str}")));
+            // Pastikan collector terpasang (mis. halaman sudah ada sebelum step ini).
+            let _ = driver::install_error_collector(wd).await;
+            let errors = driver::collect_page_errors(wd).await?;
+            if !errors.is_empty() {
+                return Err(AppError::Browser(format!(
+                    "Console errors detected ({}): {}",
+                    errors.len(),
+                    errors.join(" | ")
+                )));
             }
             Ok(None)
         }
@@ -202,13 +442,23 @@ fn step_action_name(step: &TestStep) -> String {
         TestStep::Goto { .. } => "goto".to_string(),
         TestStep::Fill { .. } => "fill".to_string(),
         TestStep::Click { .. } => "click".to_string(),
+        TestStep::Hover { .. } => "hover".to_string(),
+        TestStep::SelectOption { .. } => "select_option".to_string(),
+        TestStep::PressKey { .. } => "press_key".to_string(),
+        TestStep::Scroll { .. } => "scroll".to_string(),
         TestStep::WaitForSelector { .. } => "wait_for_selector".to_string(),
         TestStep::Wait { .. } => "wait".to_string(),
         TestStep::AssertText { .. } => "assert_text".to_string(),
         TestStep::AssertUrl { .. } => "assert_url".to_string(),
+        TestStep::AssertVisible { .. } => "assert_visible".to_string(),
+        TestStep::AssertNotPresent { .. } => "assert_not_present".to_string(),
+        TestStep::AssertCount { .. } => "assert_count".to_string(),
+        TestStep::AssertAttribute { .. } => "assert_attribute".to_string(),
+        TestStep::AssertValue { .. } => "assert_value".to_string(),
         TestStep::Screenshot { .. } => "screenshot".to_string(),
         TestStep::CheckErrors => "check_errors".to_string(),
         TestStep::SetViewport { .. } => "set_viewport".to_string(),
+        TestStep::ExecuteJs { .. } => "execute_js".to_string(),
         TestStep::ApiRequest { .. } => "api_request".to_string(),
     }
 }

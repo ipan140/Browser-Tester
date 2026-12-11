@@ -42,6 +42,9 @@ async fn main() -> anyhow::Result<()> {
     let addr: SocketAddr = format!("{}:{}", config.app_host, config.app_port).parse()?;
     let state = AppState::new(db, redis, config);
 
+    // Worker jadwal otomatis: memicu scenario yang sudah jatuh tempo.
+    modules::scenario::scheduler::spawn(state.clone());
+
     let app = Router::new()
         .route("/health", get(health_check))
         .route("/api-docs/openapi.json", get(openapi_json))
@@ -53,6 +56,7 @@ async fn main() -> anyhow::Result<()> {
         .with_state(state);
 
     tracing::info!("Listening on http://{}", addr);
+
     let chromedriver_bin = [
         "./chromedriver-win64/chromedriver.exe",
         "./chromedriver.exe",
