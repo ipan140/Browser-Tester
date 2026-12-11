@@ -78,6 +78,9 @@ pub struct ApiTestRun {
     pub id: Uuid,
     pub method: String,
     pub url: String,
+    /// Origin API pemilik request ini (mis. `http://localhost:7011`).
+    /// Dipakai untuk menyaring riwayat sesuai collection yang sedang dibuka.
+    pub base_origin: Option<String>,
     pub status_code: Option<i32>,
     pub passed: bool,
     pub latency_ms: i64,
@@ -95,6 +98,8 @@ pub struct ApiTestRun {
 #[derive(Debug, Deserialize)]
 pub struct HistoryQuery {
     pub limit: Option<i64>,
+    /// Saring riwayat berdasarkan origin API (mis. `http://localhost:7011`).
+    pub origin: Option<String>,
 }
 
 pub fn router() -> Router<AppState> {
@@ -235,14 +240,15 @@ async fn run_api_test(
         let inserted = sqlx::query_scalar::<_, Uuid>(
             r#"
             INSERT INTO api_test_runs
-              (method, url, status_code, passed, latency_ms, request_headers, request_body,
+              (method, url, base_origin, status_code, passed, latency_ms, request_headers, request_body,
                response_preview, hsts, x_frame_options, x_content_type_options, stack_trace_leak, error_message)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
             RETURNING id
             "#,
         )
         .bind(method.as_str())
         .bind(&payload.url)
+        .bind(origin_of(&payload.url))
         .bind(status as i32)
         .bind(passed)
         .bind(latency_ms as i64)
@@ -279,22 +285,34 @@ async fn run_api_test(
     }))
 }
 
+/// Origin (skema + host + port) dari sebuah URL, untuk mengelompokkan riwayat.
+/// `None` bila URL tidak bisa diurai.
+fn origin_of(url: &str) -> Option<String> {
+    reqwest::Url::parse(url)
+        .ok()
+        .map(|u| u.origin().ascii_serialization())
+}
+
 async fn list_history(
     State(state): State<AppState>,
     Query(q): Query<HistoryQuery>,
 ) -> AppResult<Json<Vec<ApiTestRun>>> {
     let limit = q.limit.unwrap_or(50).clamp(1, 500);
+    let origin = q.origin.as_deref().filter(|s| !s.trim().is_empty());
+
     let rows = sqlx::query_as::<_, ApiTestRun>(
         r#"
-        SELECT id, method, url, status_code, passed, latency_ms,
+        SELECT id, method, url, base_origin, status_code, passed, latency_ms,
                request_headers, request_body, response_preview,
                hsts, x_frame_options, x_content_type_options, stack_trace_leak,
                error_message, created_at
         FROM api_test_runs
+        WHERE ($1::text IS NULL OR base_origin = $1)
         ORDER BY created_at DESC
-        LIMIT $1
+        LIMIT $2
         "#,
     )
+    .bind(origin)
     .bind(limit)
     .fetch_all(&state.db)
     .await?;
@@ -302,12 +320,21 @@ async fn list_history(
     Ok(Json(rows))
 }
 
-async fn clear_history(State(state): State<AppState>) -> AppResult<Json<serde_json::Value>> {
-    let res = sqlx::query("DELETE FROM api_test_runs")
+async fn clear_history(
+    State(state): State<AppState>,
+    Query(q): Query<HistoryQuery>,
+) -> AppResult<Json<serde_json::Value>> {
+    // Sama seperti list: bila `origin` diberikan, hapus hanya riwayat API itu.
+    // Tanpa `origin` (mis. tombol "Hapus Riwayat" di luar collection), semua dihapus.
+    let origin = q.origin.as_deref().map(str::trim).filter(|s| !s.is_empty());
+
+    let res = sqlx::query("DELETE FROM api_test_runs WHERE ($1::text IS NULL OR base_origin = $1)")
+        .bind(origin)
         .execute(&state.db)
         .await?;
     Ok(Json(serde_json::json!({
-        "deleted": res.rows_affected()
+        "deleted": res.rows_affected(),
+        "origin": origin
     })))
 }
 
