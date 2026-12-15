@@ -58,6 +58,18 @@ fn vars_from_env(env: &serde_json::Value) -> HashMap<String, String> {
             map.insert(k.clone(), s);
         }
     }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let uid = uuid::Uuid::new_v4().to_string();
+    let short = &uid[..8];
+    map.entry("uuid".to_string()).or_insert_with(|| uid.clone());
+    map.entry("timestamp".to_string()).or_insert_with(|| ts.to_string());
+    map.entry("random_email".to_string())
+        .or_insert_with(|| format!("qa_{short}@example.com"));
+    map.entry("random_name".to_string())
+        .or_insert_with(|| format!("QA User {short}"));
     map
 }
 
@@ -89,12 +101,21 @@ fn substitute_step(step: &TestStep, vars: &HashMap<String, String>) -> TestStep 
             selector: s(selector),
             timeout_ms: *timeout_ms,
         },
+        TestStep::WaitUntilMissing { selector, timeout_ms } => TestStep::WaitUntilMissing {
+            selector: s(selector),
+            timeout_ms: *timeout_ms,
+        },
         TestStep::Wait { ms } => TestStep::Wait { ms: *ms },
         TestStep::AssertText { selector, expected } => TestStep::AssertText {
             selector: s(selector),
             expected: s(expected),
         },
+        TestStep::AssertSee { text, selector } => TestStep::AssertSee {
+            text: s(text),
+            selector: selector.as_ref().map(|v| s(v)),
+        },
         TestStep::AssertUrl { contains } => TestStep::AssertUrl { contains: s(contains) },
+        TestStep::AssertPath { path } => TestStep::AssertPath { path: s(path) },
         TestStep::AssertVisible { selector } => TestStep::AssertVisible { selector: s(selector) },
         TestStep::AssertNotPresent { selector } => TestStep::AssertNotPresent {
             selector: s(selector),
@@ -118,6 +139,7 @@ fn substitute_step(step: &TestStep, vars: &HashMap<String, String>) -> TestStep 
         },
         TestStep::Screenshot { name } => TestStep::Screenshot { name: s(name) },
         TestStep::CheckErrors => TestStep::CheckErrors,
+        TestStep::CheckA11y => TestStep::CheckA11y,
         TestStep::SetViewport { width, height } => TestStep::SetViewport {
             width: *width,
             height: *height,
@@ -338,6 +360,32 @@ async fn execute_single_step(
                 .map_err(|e| AppError::Browser(format!("Wait for '{selector}' timed out: {e}")))?;
             Ok(None)
         }
+        TestStep::WaitUntilMissing {
+            selector,
+            timeout_ms,
+        } => {
+            let max_ms = timeout_ms.unwrap_or(10_000);
+            let deadline = tokio::time::Instant::now() + Duration::from_millis(max_ms);
+            loop {
+                let elems = wd.find_all(By::Css(selector)).await.unwrap_or_default();
+                let mut any_visible = false;
+                for el in elems {
+                    if el.is_displayed().await.unwrap_or(false) {
+                        any_visible = true;
+                        break;
+                    }
+                }
+                if !any_visible {
+                    return Ok(None);
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(AppError::Browser(format!(
+                        "Wait until missing '{selector}' timed out after {max_ms}ms"
+                    )));
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        }
         TestStep::Wait { ms } => {
             tokio::time::sleep(Duration::from_millis(*ms)).await;
             Ok(None)
@@ -346,8 +394,17 @@ async fn execute_single_step(
             assertion::assert_text(wd, selector, expected).await?;
             Ok(None)
         }
+        TestStep::AssertSee { text, selector } => {
+            let sel = selector.as_deref().unwrap_or("body");
+            assertion::assert_text(wd, sel, text).await?;
+            Ok(None)
+        }
         TestStep::AssertUrl { contains } => {
             assertion::assert_url(wd, contains).await?;
+            Ok(None)
+        }
+        TestStep::AssertPath { path } => {
+            assertion::assert_url(wd, path).await?;
             Ok(None)
         }
         TestStep::AssertVisible { selector } => {
@@ -402,6 +459,32 @@ async fn execute_single_step(
             }
             Ok(None)
         }
+        TestStep::CheckA11y => {
+            let script = r#"
+                const issues = [];
+                if (!document.title || !document.title.trim()) issues.push('Missing <title>');
+                const imgs = Array.from(document.querySelectorAll('img'));
+                const noAlt = imgs.filter(i => !i.hasAttribute('alt')).length;
+                if (noAlt > 0) issues.push(`${noAlt} <img> missing alt attribute`);
+                const btns = Array.from(document.querySelectorAll('button'));
+                const emptyBtns = btns.filter(b => !b.innerText.trim() && !b.getAttribute('aria-label') && !b.getAttribute('title')).length;
+                if (emptyBtns > 0) issues.push(`${emptyBtns} <button> without accessible label`);
+                return issues;
+            "#;
+            let res = wd
+                .execute(script, Vec::new())
+                .await
+                .map_err(|e| AppError::Browser(format!("A11y check failed: {e}")))?;
+            let issues: Vec<String> = serde_json::from_value(res.json().clone()).unwrap_or_default();
+            if !issues.is_empty() {
+                return Err(AppError::Browser(format!(
+                    "Accessibility issues ({}): {}",
+                    issues.len(),
+                    issues.join(" | ")
+                )));
+            }
+            Ok(None)
+        }
         TestStep::SetViewport { width, height } => {
             wd.set_window_rect(0, 0, *width, *height)
                 .await
@@ -447,9 +530,12 @@ fn step_action_name(step: &TestStep) -> String {
         TestStep::PressKey { .. } => "press_key".to_string(),
         TestStep::Scroll { .. } => "scroll".to_string(),
         TestStep::WaitForSelector { .. } => "wait_for_selector".to_string(),
+        TestStep::WaitUntilMissing { .. } => "wait_until_missing".to_string(),
         TestStep::Wait { .. } => "wait".to_string(),
         TestStep::AssertText { .. } => "assert_text".to_string(),
+        TestStep::AssertSee { .. } => "assert_see".to_string(),
         TestStep::AssertUrl { .. } => "assert_url".to_string(),
+        TestStep::AssertPath { .. } => "assert_path".to_string(),
         TestStep::AssertVisible { .. } => "assert_visible".to_string(),
         TestStep::AssertNotPresent { .. } => "assert_not_present".to_string(),
         TestStep::AssertCount { .. } => "assert_count".to_string(),
@@ -457,6 +543,7 @@ fn step_action_name(step: &TestStep) -> String {
         TestStep::AssertValue { .. } => "assert_value".to_string(),
         TestStep::Screenshot { .. } => "screenshot".to_string(),
         TestStep::CheckErrors => "check_errors".to_string(),
+        TestStep::CheckA11y => "check_a11y".to_string(),
         TestStep::SetViewport { .. } => "set_viewport".to_string(),
         TestStep::ExecuteJs { .. } => "execute_js".to_string(),
         TestStep::ApiRequest { .. } => "api_request".to_string(),

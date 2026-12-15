@@ -1,11 +1,15 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     Json,
 };
 use uuid::Uuid;
 
-use crate::{core::error::{AppResult, ErrorResponse}, core::state::AppState};
+use crate::core::{
+    error::{AppResult, ErrorResponse},
+    pagination::PaginationQuery,
+    state::AppState,
+};
 use super::{
     model::{CreateProjectRequest, Project, UpdateProjectRequest},
     service,
@@ -21,9 +25,15 @@ use super::{
         (status = 401, description = "Unauthorized", body = ErrorResponse)
     )
 )]
-pub async fn list(State(state): State<AppState>) -> AppResult<Json<Vec<Project>>> {
+pub async fn list(
+    State(state): State<AppState>,
+    Query(pagination): Query<PaginationQuery>,
+) -> AppResult<Json<Vec<Project>>> {
     let projects = service::list_projects(&state.db).await?;
-    Ok(Json(projects))
+    let start = pagination.offset_or(100).max(0) as usize;
+    let limit = pagination.limit_or(100).max(1) as usize;
+    let paged = projects.into_iter().skip(start).take(limit).collect();
+    Ok(Json(paged))
 }
 
 #[utoipa::path(

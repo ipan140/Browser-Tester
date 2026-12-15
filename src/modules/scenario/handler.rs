@@ -6,7 +6,11 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{core::error::{AppResult, ErrorResponse}, core::state::AppState};
+use crate::core::{
+    error::{AppResult, ErrorResponse},
+    pagination::PaginationQuery,
+    state::AppState,
+};
 use super::{
     model::{CreateScenarioRequest, Scenario, UpdateScenarioRequest},
     service,
@@ -15,6 +19,8 @@ use super::{
 #[derive(Debug, Deserialize)]
 pub struct ListScenariosQuery {
     pub project_id: Option<Uuid>,
+    #[serde(flatten)]
+    pub pagination: PaginationQuery,
 }
 
 #[utoipa::path(
@@ -33,7 +39,10 @@ pub async fn list(
     Query(query): Query<ListScenariosQuery>,
 ) -> AppResult<Json<Vec<Scenario>>> {
     let scenarios = service::list_scenarios(&state, query.project_id).await?;
-    Ok(Json(scenarios))
+    let start = query.pagination.offset_or(100).max(0) as usize;
+    let limit = query.pagination.limit_or(100).max(1) as usize;
+    let paged = scenarios.into_iter().skip(start).take(limit).collect();
+    Ok(Json(paged))
 }
 
 #[utoipa::path(

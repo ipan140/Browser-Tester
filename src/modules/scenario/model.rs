@@ -49,7 +49,12 @@ pub enum TestStep {
         /// Piksel; negatif berarti ke atas.
         y: i32,
     },
+    #[serde(alias = "wait_for")]
     WaitForSelector {
+        selector: String,
+        timeout_ms: Option<u64>,
+    },
+    WaitUntilMissing {
         selector: String,
         timeout_ms: Option<u64>,
     },
@@ -60,8 +65,15 @@ pub enum TestStep {
         selector: String,
         expected: String,
     },
+    AssertSee {
+        text: String,
+        selector: Option<String>,
+    },
     AssertUrl {
         contains: String,
+    },
+    AssertPath {
+        path: String,
     },
     AssertVisible {
         selector: String,
@@ -86,6 +98,7 @@ pub enum TestStep {
         name: String,
     },
     CheckErrors,
+    CheckA11y,
     SetViewport {
         width: u32,
         height: u32,

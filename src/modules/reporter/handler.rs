@@ -5,7 +5,11 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::{core::error::{AppResult, ErrorResponse}, core::state::AppState};
+use crate::core::{
+    error::{AppResult, ErrorResponse},
+    pagination::PaginationQuery,
+    state::AppState,
+};
 use super::{
     model::{FullRunReport, TestRunReport},
     service,
@@ -14,6 +18,10 @@ use super::{
 #[derive(Debug, Deserialize)]
 pub struct ListReportsQuery {
     pub scenario_id: Option<Uuid>,
+    pub project_id: Option<Uuid>,
+    pub status: Option<String>,
+    #[serde(flatten)]
+    pub pagination: PaginationQuery,
 }
 
 #[utoipa::path(
@@ -31,7 +39,15 @@ pub async fn list(
     State(state): State<AppState>,
     Query(query): Query<ListReportsQuery>,
 ) -> AppResult<Json<Vec<TestRunReport>>> {
-    let runs = service::list_runs(&state.db, query.scenario_id).await?;
+    let runs = service::list_runs(
+        &state.db,
+        query.scenario_id,
+        query.project_id,
+        query.status,
+        Some(query.pagination.page_num()),
+        Some(query.pagination.limit_or(100)),
+    )
+    .await?;
     Ok(Json(runs))
 }
 

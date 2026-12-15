@@ -9,8 +9,15 @@ use super::{
     repository,
 };
 
-pub async fn list_runs(db: &PgPool, scenario_id: Option<Uuid>) -> AppResult<Vec<TestRunReport>> {
-    repository::list_runs(db, scenario_id).await
+pub async fn list_runs(
+    db: &PgPool,
+    scenario_id: Option<Uuid>,
+    project_id: Option<Uuid>,
+    status: Option<String>,
+    page: Option<i64>,
+    limit: Option<i64>,
+) -> AppResult<Vec<TestRunReport>> {
+    repository::list_runs(db, scenario_id, project_id, status, page, limit).await
 }
 
 pub async fn get_full_report(db: &PgPool, run_id: Uuid) -> AppResult<FullRunReport> {

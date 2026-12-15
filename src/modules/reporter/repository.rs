@@ -4,24 +4,41 @@ use uuid::Uuid;
 use crate::core::error::AppResult;
 use super::model::{StepResult, TestRunReport};
 
-pub async fn list_runs(db: &PgPool, scenario_id: Option<Uuid>) -> AppResult<Vec<TestRunReport>> {
-    let runs = match scenario_id {
-        Some(sid) => {
-            sqlx::query_as::<_, TestRunReport>(
-                "SELECT id, scenario_id, status, started_at, finished_at, duration_ms, error_message, created_at FROM test_runs WHERE scenario_id = $1 ORDER BY created_at DESC",
-            )
-            .bind(sid)
-            .fetch_all(db)
-            .await?
-        }
-        None => {
-            sqlx::query_as::<_, TestRunReport>(
-                "SELECT id, scenario_id, status, started_at, finished_at, duration_ms, error_message, created_at FROM test_runs ORDER BY created_at DESC LIMIT 100",
-            )
-            .fetch_all(db)
-            .await?
-        }
-    };
+pub async fn list_runs(
+    db: &PgPool,
+    scenario_id: Option<Uuid>,
+    project_id: Option<Uuid>,
+    status: Option<String>,
+    page: Option<i64>,
+    limit: Option<i64>,
+) -> AppResult<Vec<TestRunReport>> {
+    let lim = limit.unwrap_or(100).clamp(1, 200);
+    let pg = page.unwrap_or(1).max(1);
+    let offset = (pg - 1) * lim;
+    let status_clean = status.and_then(|s| {
+        let t = s.trim().to_string();
+        if t.is_empty() { None } else { Some(t) }
+    });
+
+    let runs = sqlx::query_as::<_, TestRunReport>(
+        r#"
+        SELECT tr.id, tr.scenario_id, tr.status, tr.started_at, tr.finished_at, tr.duration_ms, tr.error_message, tr.created_at
+        FROM test_runs tr
+        LEFT JOIN scenarios s ON s.id = tr.scenario_id
+        WHERE ($1::uuid IS NULL OR tr.scenario_id = $1)
+          AND ($2::uuid IS NULL OR s.project_id = $2)
+          AND ($3::text IS NULL OR LOWER(tr.status) = LOWER($3))
+        ORDER BY tr.created_at DESC
+        LIMIT $4 OFFSET $5
+        "#,
+    )
+    .bind(scenario_id)
+    .bind(project_id)
+    .bind(status_clean)
+    .bind(lim)
+    .bind(offset)
+    .fetch_all(db)
+    .await?;
 
     Ok(runs)
 }
