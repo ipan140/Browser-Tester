@@ -8,6 +8,7 @@ pub struct PaginationQuery {
 }
 
 /// Standard paginated response wrapper (`{ data: [...], totalCount: N, page, limit }`).
+#[allow(dead_code)]
 #[derive(Debug, Serialize)]
 pub struct PaginatedResponse<T> {
     pub data: Vec<T>,

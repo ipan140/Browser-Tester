@@ -5,6 +5,7 @@ pub mod project;
 pub mod reporter;
 pub mod runner;
 pub mod scenario;
+pub mod webhook;
 
 use axum::{middleware, Router};
 
@@ -18,6 +19,7 @@ pub fn router(state: AppState) -> Router<AppState> {
         .nest("/runs", runner::route::router())
         .nest("/reports", reporter::route::router())
         .nest("/api-test", api_runner::router())
+        .nest("/webhooks", webhook::route::router())
         .route_layer(middleware::from_fn_with_state(
             state,
             auth::middleware::require_auth,
