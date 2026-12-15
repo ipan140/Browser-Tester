@@ -87,6 +87,7 @@ fn substitute_step(step: &TestStep, vars: &HashMap<String, String>) -> TestStep 
             value: s(value),
         },
         TestStep::Click { selector } => TestStep::Click { selector: s(selector) },
+        TestStep::Dblclick { selector } => TestStep::Dblclick { selector: s(selector) },
         TestStep::Hover { selector } => TestStep::Hover { selector: s(selector) },
         TestStep::SelectOption { selector, value } => TestStep::SelectOption {
             selector: s(selector),
@@ -281,6 +282,22 @@ async fn execute_single_step(
                 .map_err(|e| AppError::Browser(format!("Click '{selector}' failed: {e}")))?;
             // Click bisa memicu navigasi → pastikan penampung error terpasang lagi.
             tokio::time::sleep(Duration::from_millis(150)).await;
+            let _ = driver::install_error_collector(wd).await;
+            Ok(None)
+        }
+        TestStep::Dblclick { selector } => {
+            let elem = wd
+                .query(parse_selector(selector))
+                .wait(Duration::from_secs(10), Duration::from_millis(250))
+                .first()
+                .await
+                .map_err(|e| AppError::Browser(format!("Dblclick '{selector}' not found: {e}")))?;
+            wd.action_chain()
+                .double_click_element(&elem)
+                .perform()
+                .await
+                .map_err(|e| AppError::Browser(format!("Dblclick '{selector}' failed: {e}")))?;
+            tokio::time::sleep(Duration::from_millis(200)).await;
             let _ = driver::install_error_collector(wd).await;
             Ok(None)
         }
@@ -540,6 +557,7 @@ fn step_action_name(step: &TestStep) -> String {
         TestStep::Goto { .. } => "goto".to_string(),
         TestStep::Fill { .. } => "fill".to_string(),
         TestStep::Click { .. } => "click".to_string(),
+        TestStep::Dblclick { .. } => "dblclick".to_string(),
         TestStep::Hover { .. } => "hover".to_string(),
         TestStep::SelectOption { .. } => "select_option".to_string(),
         TestStep::PressKey { .. } => "press_key".to_string(),

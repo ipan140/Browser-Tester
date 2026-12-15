@@ -34,6 +34,9 @@ pub enum TestStep {
     Click {
         selector: String,
     },
+    Dblclick {
+        selector: String,
+    },
     Hover {
         selector: String,
     },
