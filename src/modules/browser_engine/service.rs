@@ -271,7 +271,7 @@ async fn execute_single_step(
         }
         TestStep::Click { selector } => {
             let elem = wd
-                .query(By::Css(selector))
+                .query(parse_selector(selector))
                 .wait(Duration::from_secs(10), Duration::from_millis(250))
                 .first()
                 .await
@@ -286,7 +286,7 @@ async fn execute_single_step(
         }
         TestStep::Hover { selector } => {
             let elem = wd
-                .query(By::Css(selector))
+                .query(parse_selector(selector))
                 .wait(Duration::from_secs(10), Duration::from_millis(250))
                 .first()
                 .await
@@ -353,7 +353,7 @@ async fn execute_single_step(
             timeout_ms,
         } => {
             let timeout = Duration::from_millis(timeout_ms.unwrap_or(10_000));
-            wd.query(By::Css(selector))
+            wd.query(parse_selector(selector))
                 .wait(timeout, Duration::from_millis(250))
                 .first()
                 .await
@@ -517,6 +517,19 @@ async fn execute_single_step(
             }
             Ok(None)
         }
+    }
+}
+
+fn parse_selector(selector: &str) -> By {
+    if let Some(txt) = selector.strip_prefix("text=") {
+        let clean = txt.trim().trim_matches('\'').trim_matches('"');
+        By::XPath(format!("//*[contains(normalize-space(text()), '{clean}')]"))
+    } else if let Some((prefix, rest)) = selector.split_once(":has-text(") {
+        let tag = if prefix.trim().is_empty() { "*" } else { prefix.trim() };
+        let clean = rest.trim_end_matches(')').trim().trim_matches('\'').trim_matches('"');
+        By::XPath(format!("//{tag}[contains(normalize-space(.), '{clean}')]"))
+    } else {
+        By::Css(selector.to_string())
     }
 }
 
