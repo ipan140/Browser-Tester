@@ -527,7 +527,9 @@ fn parse_selector(selector: &str) -> By {
     } else if let Some((prefix, rest)) = selector.split_once(":has-text(") {
         let tag = if prefix.trim().is_empty() { "*" } else { prefix.trim() };
         let clean = rest.trim_end_matches(')').trim().trim_matches('\'').trim_matches('"');
-        By::XPath(format!("//{tag}[contains(normalize-space(.), '{clean}')]"))
+        By::XPath(format!(
+            "//{tag}[contains(normalize-space(.), '{clean}') and not(.//{tag}[contains(normalize-space(.), '{clean}')])]"
+        ))
     } else {
         By::Css(selector.to_string())
     }
