@@ -1,77 +1,107 @@
-# browser_tester
+# Browser Tester – Backend API (Rust + Axum)
 
-Aplikasi **Automated Browser Testing & Synthetic Monitoring** berbasis **Rust + Axum**, **SQLx (PostgreSQL)**, **Redis**, dan **thirtyfour (W3C WebDriver)**.
-
----
-
-## Arsitektur & Design Pattern
-
-Proyek ini menggunakan pendekatan **Modular / Domain-Driven Design (Bounded Contexts)** yang dipadukan dengan **Layered Architecture** di dalam setiap modul:
-
-- **Presentation Layer** (`route.rs` & `handler.rs`): Menangani routing Axum, ekstraksi request HTTP/JSON/YAML, dan dokumentasi OpenAPI (`utoipa`).
-- **Business Logic / Orchestration Layer** (`service.rs`): Mengelola aturan bisnis, validasi, caching, dan orkestrasi eksekusi tes asynchronous.
-- **Data Access Layer** (`repository.rs` & `cache.rs`): Mengenkapsulasi query PostgreSQL (SQLx) dan cache Redis (`deadpool-redis`).
-- **Domain Model** (`model.rs`): Definisi struct, DTO, dan enum `TestStep`.
-
----
-
-## Struktur Proyek
-
-```text
-browser_tester/
-├── Cargo.toml                  # Dependensi & build profile (release ukuran kecil)
-├── .env                        # Konfigurasi DB, Redis, WebDriver, JWT, & Webhook
-├── docker-compose.yml          # Stack PostgreSQL, Redis, Chrome (Selenium), & App
-├── Dockerfile                  # Multi-stage build image Rust
-├── migrations/                 # Skema database SQLx (otomatis jalan saat startup)
-│   ├── 0001_init_schema.sql
-│   └── 0002_users_table.sql
-├── artifacts/                  # Penyimpanan lokal hasil uji
-│   ├── screenshots/            # Screenshot otomatis saat step gagal
-│   └── reports/                # Ekspor laporan JSON
-└── src/
-    ├── main.rs                 # Entry point, auto-migrate, Swagger UI, & Axum server
-    ├── config.rs               # Environment config loader
-    ├── docs.rs                 # Konfigurasi OpenAPI / Swagger UI
-    ├── error.rs                # Global AppError -> HTTP Status & JSON ErrorResponse
-    ├── state.rs                # Shared AppState (PgPool, RedisPool, AppConfig)
-    └── modules/
-        ├── mod.rs              # Registrasi router & proteksi JWT middleware
-        ├── auth/               # Registrasi, Login (Argon2 + JWT), & Auth Middleware
-        ├── project/            # Manajemen proyek & base_url
-        ├── scenario/           # Manajemen skenario uji (JSON/YAML) + Redis cache
-        ├── runner/             # Eksekusi tes async, status real-time, & failure webhook
-        ├── browser_engine/     # Kontrol browser via WebDriver (thirtyfour) & auto-wait
-        └── reporter/           # Laporan hasil run, ekspor JSON, & ekspor Markdown
-```
+Backend API dan engine eksekusi pengujian otomatis untuk **Testron Studio**, dibangun menggunakan **Rust**, **Axum**, **SQLx (PostgreSQL)**, **Redis**, dan **Thirtyfour (WebDriver)**.
 
 ---
 
 ## Fitur Utama
 
-- **JWT Authentication** (`/api/v1/auth/register`, `/api/v1/auth/login`): Proteksi seluruh endpoint API dengan Bearer Token.
-- **Swagger UI** (`/swagger-ui`): Dokumentasi interaktif OpenAPI 3.1 lengkap dengan schema request/response dan error.
-- **Project & Scenario Management**: Mendukung definisi langkah deklaratif (`goto`, `fill`, `click`, `wait_for_selector`, `assert_text`, `assert_url`, `screenshot`) dalam format **JSON** maupun **YAML**.
-- **Async Test Runner & Webhook**: Menjalankan tes di background, melacak progres real-time di Redis, dan mengirim notifikasi otomatis ke `WEBHOOK_URL` (Jira, Discord, Slack, n8n, dll.) saat tes `failed`.
-- **Reporter & Evidence**: Screenshot otomatis saat gagal, ekspor laporan **JSON** ke disk, dan ekspor **Markdown** (`/api/v1/reports/:run_id/markdown`) untuk tiket bug.
+- **Auth & Profile**: Registrasi, login JWT, update profil, serta dukungan Google OAuth.
+- **Projects & Scenarios**: Manajemen project (`env_vars` + variabel dinamis `{{random_email}}`, `{{random_name}}`, `{{uuid}}`, `{{timestamp}}`) dan skenario pengujian JSON/YAML beserta penjadwalan otomatis (Cron).
+- **Browser Engine (`thirtyfour`)**: Eksekusi langkah browser headless, `dblclick`, Smart Wait (`wait_for`, `wait_until_missing`), Dusk-style assertions (`assert_see`, `assert_path`), `check_errors` (Console & JS Error Catcher), dan `check_a11y` (Accessibility Check).
+- **API & Load Testing**: Importer OpenAPI/Swagger (`openapi.json`), pengujian endpoint HTTP langsung, Security Header Check, dan Load/Stress Testing paralel.
+- **Reports & Pagination**: Penyimpanan hasil run, detail step, screenshot artefak, filter server-side (`status`, `project_id`, `scenario_id`), serta helper `PaginationQuery` & `PaginatedResponse`.
+- **Webhooks**: Manajemen daftar Webhook & Issue Tracker (CRUD + set *Default*) di PostgreSQL.
 
 ---
 
-## Cara Menjalankan
+## Struktur Folder
 
-### 1. Menggunakan Docker Compose
-```bash
-docker compose up --build
+```text
+browser_tester/
+├── migrations/
+│   ├── 0001_init_schema.sql
+│   ├── 0002_users_table.sql
+│   ├── 0003_users_oauth.sql
+│   ├── 0004_schedule_apitest.sql
+│   ├── 0005_api_history_scope.sql
+│   └── 0007_webhooks.sql
+├── artifacts/                       # Penyimpanan screenshot hasil eksekusi tes
+├── reports/                         # Folder output laporan sementara (.gitkeep)
+├── src/
+│   ├── main.rs                      # Entry point server Axum, DB pool, Redis & Cron scheduler
+│   ├── core/
+│   │   ├── config.rs                # Konfigurasi environment (.env)
+│   │   ├── docs.rs                  # Dokumentasi OpenAPI / Swagger UI (/docs)
+│   │   ├── error.rs                 # Penanganan error terpusat (AppError, AppResult)
+│   │   ├── mod.rs
+│   │   ├── pagination.rs            # Helper reusable PaginationQuery & PaginatedResponse
+│   │   └── state.rs                 # AppState (PgPool, Redis, WebDriver config)
+│   └── modules/
+│       ├── mod.rs                   # Router utama (/api/v1/*) & auth middleware
+│       ├── api_runner/
+│       │   └── mod.rs               # API Tester, Security Header Check, Load Test & Swagger Importer
+│       ├── auth/
+│       │   ├── handler.rs
+│       │   ├── middleware.rs
+│       │   ├── mod.rs
+│       │   ├── model.rs
+│       │   ├── repository.rs
+│       │   ├── route.rs
+│       │   └── service.rs
+│       ├── browser_engine/
+│       │   ├── assertion.rs         # Assert text, URL, visible, count, attribute, value
+│       │   ├── driver.rs            # Inisialisasi WebDriver & error collector
+│       │   ├── mod.rs
+│       │   ├── model.rs
+│       │   └── service.rs           # Eksekutor step (click, dblclick, fill, wait_for, check_errors, check_a11y)
+│       ├── project/
+│       │   ├── handler.rs
+│       │   ├── mod.rs
+│       │   ├── model.rs
+│       │   ├── repository.rs
+│       │   ├── route.rs
+│       │   └── service.rs
+│       ├── reporter/
+│       │   ├── handler.rs
+│       │   ├── mod.rs
+│       │   ├── model.rs
+│       │   ├── repository.rs
+│       │   ├── route.rs
+│       │   └── service.rs
+│       ├── runner/
+│       │   ├── cache.rs             # Redis cache status run
+│       │   ├── handler.rs
+│       │   ├── mod.rs
+│       │   ├── model.rs
+│       │   ├── repository.rs
+│       │   ├── route.rs
+│       │   └── service.rs
+│       ├── scenario/
+│       │   ├── cache.rs             # Redis cache daftar scenario
+│       │   ├── handler.rs
+│       │   ├── mod.rs
+│       │   ├── model.rs             # Definisi TestStep & request DTO
+│       │   ├── repository.rs
+│       │   ├── route.rs
+│       │   ├── scheduler.rs         # Background Cron scheduler
+│       │   └── service.rs
+│       └── webhook/
+│           ├── handler.rs           # CRUD Webhooks & set Default
+│           ├── mod.rs
+│           └── route.rs
+├── Cargo.toml
+└── docker-compose.yml
 ```
 
-### 2. Menjalankan Secara Lokal
-1. Pastikan **PostgreSQL**, **Redis** (opsional untuk cache), dan **ChromeDriver** (port `9515`) sudah berjalan.
-2. Buat database `browser_tester` di PostgreSQL dan sesuaikan `.env`.
-3. Jalankan server (migrasi tabel berjalan otomatis saat startup):
+---
+
+## Quick Start
+
+Pastikan **PostgreSQL**, **Redis**, dan **ChromeDriver / WebDriver** sudah berjalan, lalu jalankan:
+
 ```bash
 cargo run
 ```
 
-Server aktif di `http://localhost:3000`:
-- **Health Check**: `http://localhost:3000/health`
-- **Swagger UI**: `http://localhost:3000/swagger-ui`
+Server berjalan di `http://localhost:3000` (Swagger UI tersedia di `/docs`).
