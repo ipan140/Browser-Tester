@@ -139,6 +139,10 @@ fn substitute_step(step: &TestStep, vars: &HashMap<String, String>) -> TestStep 
             value: s(value),
         },
         TestStep::Screenshot { name } => TestStep::Screenshot { name: s(name) },
+        TestStep::VisualCheck { name, threshold_pct } => TestStep::VisualCheck {
+            name: s(name),
+            threshold_pct: *threshold_pct,
+        },
         TestStep::CheckErrors => TestStep::CheckErrors,
         TestStep::CheckA11y => TestStep::CheckA11y,
         TestStep::SetViewport { width, height } => TestStep::SetViewport {
@@ -463,6 +467,41 @@ async fn execute_single_step(
             .await?;
             Ok(Some(path))
         }
+        TestStep::VisualCheck { name, threshold_pct } => {
+            let safe_name: String = name
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+                .collect();
+            let current_path = driver::capture_screenshot(
+                wd,
+                artifacts_dir,
+                &format!("{run_id}_visual_{safe_name}"),
+            )
+            .await?;
+            let baseline_path = format!("{}/baseline_{safe_name}.png", artifacts_dir.trim_end_matches('/'));
+            if !std::path::Path::new(&baseline_path).exists() {
+                let _ = std::fs::copy(&current_path, &baseline_path);
+                return Ok(Some(current_path));
+            }
+            let base_bytes = std::fs::read(&baseline_path).unwrap_or_default();
+            let curr_bytes = std::fs::read(&current_path).unwrap_or_default();
+            let max_len = base_bytes.len().max(curr_bytes.len()).max(1);
+            let min_len = base_bytes.len().min(curr_bytes.len());
+            let mut diff_bytes = max_len - min_len;
+            for i in 0..min_len {
+                if base_bytes[i] != curr_bytes[i] {
+                    diff_bytes += 1;
+                }
+            }
+            let diff_pct = (diff_bytes as f64 / max_len as f64) * 100.0;
+            let limit = threshold_pct.unwrap_or(5.0);
+            if diff_pct > limit {
+                return Err(AppError::Browser(format!(
+                    "Visual regression '{name}': {diff_pct:.2}% diff exceeds threshold {limit:.2}% (baseline: {baseline_path}, current: {current_path})"
+                )));
+            }
+            Ok(Some(current_path))
+        }
         TestStep::CheckErrors => {
             // Pastikan collector terpasang (mis. halaman sudah ada sebelum step ini).
             let _ = driver::install_error_collector(wd).await;
@@ -575,6 +614,7 @@ fn step_action_name(step: &TestStep) -> String {
         TestStep::AssertAttribute { .. } => "assert_attribute".to_string(),
         TestStep::AssertValue { .. } => "assert_value".to_string(),
         TestStep::Screenshot { .. } => "screenshot".to_string(),
+        TestStep::VisualCheck { .. } => "visual_check".to_string(),
         TestStep::CheckErrors => "check_errors".to_string(),
         TestStep::CheckA11y => "check_a11y".to_string(),
         TestStep::SetViewport { .. } => "set_viewport".to_string(),

@@ -27,5 +27,6 @@ pub fn router(state: AppState) -> Router<AppState> {
 
     Router::new()
         .nest("/auth", auth::route::router())
+        .route("/public/reports/:run_id", axum::routing::get(reporter::handler::get_one))
         .merge(protected)
 }

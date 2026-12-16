@@ -100,6 +100,10 @@ pub enum TestStep {
     Screenshot {
         name: String,
     },
+    VisualCheck {
+        name: String,
+        threshold_pct: Option<f64>,
+    },
     CheckErrors,
     CheckA11y,
     SetViewport {
